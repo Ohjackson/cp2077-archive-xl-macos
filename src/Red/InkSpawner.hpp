@@ -29,6 +29,16 @@ struct InkSpawningRequest
 RED4EXT_ASSERT_OFFSET(InkSpawningRequest, itemName, 0x48);
 RED4EXT_ASSERT_OFFSET(InkSpawningRequest, rootWidget, 0x60);
 
+#if defined(__APPLE__) && defined(RED4EXT_GAME_VERSION_25)
+// 2.5 replaced the callback object with a functor capture (no vtable); FinishAsyncSpawn reads the request from +0x10.
+struct InkSpawningContext
+{
+    WeakHandle<void>              unk00;   // 00
+    SharedPtr<InkSpawningRequest> request; // 10
+};
+RED4EXT_ASSERT_SIZE(InkSpawningContext, 0x20);
+RED4EXT_ASSERT_OFFSET(InkSpawningContext, request, 0x10);
+#else
 struct InkSpawningContext
 {
     virtual void sub_00() = 0;
@@ -43,6 +53,7 @@ struct InkSpawningContext
 };
 RED4EXT_ASSERT_SIZE(InkSpawningContext, 0x28);
 RED4EXT_ASSERT_OFFSET(InkSpawningContext, request, 0x18);
+#endif
 
 #ifdef __APPLE__
 // macOS: the context pointer is at +0x18 (see RED4ext.SDK docs/re/world.md). The size is not known; ArchiveXL only

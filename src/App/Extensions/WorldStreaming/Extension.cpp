@@ -32,9 +32,35 @@ namespace
 // compiled offset is where the game's RTTI puts it, so a stale SDK header disables the change instead of corrupting.
 bool IsDestructibleNodeLayoutValid()
 {
+#if defined(__APPLE__) && defined(RED4EXT_GAME_VERSION_25)
+    static const bool s_valid = RED_FIELD_MATCHES_RTTI(Red::worldInstancedDestructibleMeshNode,
+                                                       instanceTransforms);
+#else
     static const bool s_valid = RED_FIELD_MATCHES_RTTI(Red::worldInstancedDestructibleMeshNode,
                                                        cookedInstanceTransforms);
+#endif
     return s_valid;
+}
+
+uint32_t GetDestructibleTransformCount(const Red::worldInstancedDestructibleMeshNode* aNode)
+{
+#if defined(__APPLE__) && defined(RED4EXT_GAME_VERSION_25)
+    // 2.5 RTTI: the cooked buffer was removed; array:Transform lives at +0xB0.
+    return aNode->instanceTransforms.size();
+#else
+    return aNode->cookedInstanceTransforms.numElements;
+#endif
+}
+
+Red::Transform* GetDestructibleTransform(Red::worldInstancedDestructibleMeshNode* aNode, int64_t aIndex)
+{
+#if defined(__APPLE__) && defined(RED4EXT_GAME_VERSION_25)
+    return &aNode->instanceTransforms[aIndex];
+#else
+    auto* instances = std::bit_cast<Red::TransformBuffer*>(
+        &aNode->cookedInstanceTransforms.sharedDataBuffer->buffer.buffer.data);
+    return instances->Get(aNode->cookedInstanceTransforms.startIndex + aIndex);
+#endif
 }
 }
 
@@ -234,11 +260,11 @@ bool App::WorldStreamingExtension::PatchSector(Red::world::StreamingSector* aSec
                     nodeValidationPassed = false;
                     continue;
                 }
-                if (meshNode->cookedInstanceTransforms.numElements != nodeMutation.expectedElements)
+                if (GetDestructibleTransformCount(meshNode) != nodeMutation.expectedElements)
                 {
                     LogError(R"([{}] {}: The target node #{} has {} instance(s), but the mod expects {}.)",
                              ExtensionName, aSectorMod.mod, nodeMutation.nodeIndex,
-                             meshNode->cookedInstanceTransforms.numElements, nodeMutation.expectedElements);
+                             GetDestructibleTransformCount(meshNode), nodeMutation.expectedElements);
                     nodeValidationPassed = false;
                     continue;
                 }
@@ -328,11 +354,11 @@ bool App::WorldStreamingExtension::PatchSector(Red::world::StreamingSector* aSec
                     nodeValidationPassed = false;
                     continue;
                 }
-                if (meshNode->cookedInstanceTransforms.numElements != nodeDeletion.expectedElements)
+                if (GetDestructibleTransformCount(meshNode) != nodeDeletion.expectedElements)
                 {
                     LogError(R"([{}] {}: The target node #{} has {} instance(s), but the mod expects {}.)",
                              ExtensionName, aSectorMod.mod, nodeDeletion.nodeIndex,
-                             meshNode->cookedInstanceTransforms.numElements, nodeDeletion.expectedElements);
+                             GetDestructibleTransformCount(meshNode), nodeDeletion.expectedElements);
                     nodeValidationPassed = false;
                     continue;
                 }
@@ -513,12 +539,10 @@ bool App::WorldStreamingExtension::PatchSector(Red::world::StreamingSector* aSec
             if (nodeMutation.nodeType == InstancedDestructibleNodeType)
             {
                 auto* meshNode = Red::Cast<Red::worldInstancedDestructibleMeshNode>(nodeDefinition);
-                auto* instances = std::bit_cast<Red::TransformBuffer*>(&meshNode->cookedInstanceTransforms.sharedDataBuffer->buffer.buffer.data);
-                auto startIndex = meshNode->cookedInstanceTransforms.startIndex;
                 auto inverseTransform = nodeSetup->transform.Inverse();
                 for (const auto& elementMutation : nodeMutation.elementMutations)
                 {
-                    auto* instance = instances->Get(startIndex + elementMutation.elementIndex);
+                    auto* instance = GetDestructibleTransform(meshNode, elementMutation.elementIndex);
                     auto newTransform = nodeSetup->transform;
 
                     if (elementMutation.modifyPosition)
@@ -609,11 +633,9 @@ bool App::WorldStreamingExtension::PatchSector(Red::world::StreamingSector* aSec
             if (nodeDeletion.nodeType == InstancedDestructibleNodeType)
             {
                 auto* meshNode = Red::Cast<Red::worldInstancedDestructibleMeshNode>(nodeDefinition);
-                auto* instances = std::bit_cast<Red::TransformBuffer*>(&meshNode->cookedInstanceTransforms.sharedDataBuffer->buffer.buffer.data);
-                auto startIndex = meshNode->cookedInstanceTransforms.startIndex;
                 for (const auto& elementDeletion : nodeDeletion.elementDeletions)
                 {
-                    auto* instance = instances->Get(startIndex + elementDeletion.elementIndex);
+                    auto* instance = GetDestructibleTransform(meshNode, elementDeletion.elementIndex);
                     instance->position.Z = -2000;
                 }
                 continue;
